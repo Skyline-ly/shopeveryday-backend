@@ -3,6 +3,7 @@ import {
   register,
   verifyEmail,
   resendOtp,
+  requestLoginOtp,
   login,
   forgotPassword,
   resetPassword,
@@ -15,6 +16,7 @@ const authRoute = express.Router();
 authRoute.post("/register", register);
 authRoute.post("/verify-email", verifyEmail);
 authRoute.post("/resend-otp", resendOtp);
+authRoute.post("/request-login-otp", requestLoginOtp);
 authRoute.post("/login", login);
 authRoute.post("/forgot-password", forgotPassword);
 authRoute.post("/reset-password", resetPassword);

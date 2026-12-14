@@ -236,20 +236,23 @@ export const verifyEmail = asyncHandler(async (req, res) => {
   );
 
   if (!user) {
-    return res.status(404).json({ success: false, message: "User not found" });
+    return res.status(400).json({
+      success: false,
+      message: "Invalid or expired email code",
+    });
   }
 
   if (!isValidEmailLoginChallenge(user, challengeToken)) {
     return res.status(400).json({
       success: false,
-      message: "Login verification expired. Please sign in again.",
+      message: "Invalid or expired email code",
     });
   }
 
   if (!user.emailOtpHash || !user.emailOtpExpiresAt) {
     return res.status(400).json({
       success: false,
-      message: "No OTP requested. Please resend OTP.",
+      message: "Invalid or expired email code",
     });
   }
 
@@ -263,7 +266,7 @@ export const verifyEmail = asyncHandler(async (req, res) => {
   if (user.emailOtpExpiresAt.getTime() < Date.now()) {
     return res.status(400).json({
       success: false,
-      message: "OTP expired. Please resend a new OTP.",
+      message: "Invalid or expired email code",
     });
   }
 
@@ -274,7 +277,7 @@ export const verifyEmail = asyncHandler(async (req, res) => {
     await user.save();
     return res.status(400).json({
       success: false,
-      message: "Invalid OTP",
+      message: "Invalid or expired email code",
     });
   }
 
@@ -354,6 +357,42 @@ export const resendOtp = asyncHandler(async (req, res) => {
   });
 });
 
+export const requestLoginOtp = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+
+  if (typeof email !== "string" || !email.trim()) {
+    return res.status(400).json({
+      success: false,
+      message: "Email is required",
+    });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail }).select(
+    "+emailLoginChallengeHash +emailLoginChallengeExpiresAt +emailOtpExpiresAt +emailOtpAttempts"
+  );
+  const challengeToken = user
+    ? createEmailLoginChallenge(user)
+    : crypto.randomBytes(32).toString("hex");
+
+  if (user) {
+    const otpWasRecentlyIssued =
+      user.emailOtpExpiresAt &&
+      user.emailOtpExpiresAt.getTime() - Date.now() > 9 * 60 * 1000 &&
+      user.emailOtpAttempts < MAX_OTP_ATTEMPTS;
+    await user.save();
+    if (!otpWasRecentlyIssued) {
+      await issueOtpEmail(user, "verify");
+    }
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "If the email is registered, a sign-in code has been sent or is still active.",
+    data: { challengeToken },
+  });
+});
+
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
@@ -365,9 +404,7 @@ export const login = asyncHandler(async (req, res) => {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const user = await User.findOne({ email: normalizedEmail }).select(
-    "+password +emailOtpExpiresAt +emailOtpAttempts"
-  );
+  const user = await User.findOne({ email: normalizedEmail }).select("+password");
 
   if (!user) {
     return res.status(401).json({
@@ -384,21 +421,12 @@ export const login = asyncHandler(async (req, res) => {
     });
   }
 
-  const otpWasRecentlyIssued =
-    user.emailOtpExpiresAt &&
-    user.emailOtpExpiresAt.getTime() - Date.now() > 9 * 60 * 1000 &&
-    user.emailOtpAttempts < MAX_OTP_ATTEMPTS;
-  const challengeToken = createEmailLoginChallenge(user);
-  await user.save();
-  if (!otpWasRecentlyIssued) {
-    await issueOtpEmail(user, "verify");
-  }
+  const session = await createAuthenticatedSession(user, req, res);
 
-  return res.status(403).json({
-    success: false,
-    message: "Enter the email code to finish signing in",
-    code: "EMAIL_OTP_REQUIRED",
-    challengeToken,
+  return res.status(200).json({
+    success: true,
+    message: "Login successful",
+    data: session,
   });
 });
 
