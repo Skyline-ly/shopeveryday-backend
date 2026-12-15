@@ -106,7 +106,6 @@ export const sellerDashboard = asyncHandler(async (req, res) => {
         $match: {
           seller: sellerId,
           "payment.status": "paid",
-          payoutStatus: "paid",
           status: { $ne: "Cancelled" },
         },
       },
